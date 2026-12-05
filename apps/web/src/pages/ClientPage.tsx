@@ -16,6 +16,8 @@ import type { Branch, Business, Campaign } from '../types';
 const CAFE_HERO =
   'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80';
 
+type Phase = 'consent' | 'location' | 'notifications' | 'done';
+
 export function ClientPage() {
   const { slug = '' } = useParams();
   const [loading, setLoading] = useState(true);
@@ -25,7 +27,11 @@ export function ClientPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
+  const [phase, setPhase] = useState<Phase>('consent');
+  const [busy, setBusy] = useState(false);
+  const [geoOk, setGeoOk] = useState(false);
+  const [notifOk, setNotifOk] = useState(false);
+  const [customerId, setCustomerId] = useState('');
   const [geoStatus, setGeoStatus] = useState('GPS inactivo');
   const watchId = useRef<number | null>(null);
   const lastNotify = useRef(0);
@@ -46,7 +52,10 @@ export function ClientPage() {
         setBusiness(data.business);
         setCampaigns(data.campaigns);
         const existing = getCustomerIdForBranch(data.branch.id);
-        if (existing) setSubscribed(true);
+        if (existing) {
+          setCustomerId(existing);
+          setPhase('done');
+        }
       } catch (e) {
         if (!cancelled) setError(String((e as Error).message || e));
       } finally {
@@ -73,9 +82,8 @@ export function ClientPage() {
     return () => unsub();
   }, []);
 
-  // Poll LAN: el celular recibe promos publicadas desde el PC
   useEffect(() => {
-    if (!subscribed) return;
+    if (phase !== 'done') return;
     const tick = async () => {
       try {
         const { items } = await api.pollNotifications(getDeviceId());
@@ -90,7 +98,7 @@ export function ClientPage() {
     void tick();
     const id = window.setInterval(tick, 5000);
     return () => window.clearInterval(id);
-  }, [subscribed]);
+  }, [phase]);
 
   useEffect(() => {
     return () => {
@@ -98,7 +106,7 @@ export function ClientPage() {
     };
   }, []);
 
-  async function startGeofence(customerId: string, br: Branch) {
+  async function startGeofence(cid: string, br: Branch) {
     if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
     setGeoStatus('Buscando ubicación…');
     watchId.current = watchPosition(
@@ -106,7 +114,7 @@ export function ClientPage() {
         setGeoStatus(`GPS ±${Math.round(coords.accuracy)} m`);
         try {
           const result = await api.checkGeofence({
-            customer_id: customerId,
+            customer_id: cid,
             branch_id: br.id,
             lat: coords.latitude,
             lng: coords.longitude,
@@ -128,8 +136,6 @@ export function ClientPage() {
               );
               setStatus('Te avisamos: hay promo cerca');
             }
-          } else if (result.reason === 'cooldown') {
-            setStatus('Ya te avisamos hace poco');
           }
         } catch (e) {
           setGeoStatus(String((e as Error).message || e));
@@ -139,70 +145,100 @@ export function ClientPage() {
     );
   }
 
-  async function acceptPromos() {
+  async function startConsent() {
     if (!branch) return;
     if (!consent) {
-      setError('Marca la casilla para aceptar promociones de la cafetería');
+      setError('Marca la casilla para aceptar promociones');
       return;
     }
     setError('');
+    setBusy(true);
     setStatus('Registrando…');
     try {
       const deviceId = getDeviceId();
       const customer = await api.registerCustomer(deviceId, branch.id);
       setCustomerIdForBranch(branch.id, customer.id);
+      setCustomerId(customer.id);
       await api.saveConsent(customer.id);
-
-      // 1) Notificaciones (no bloquea el registro si se niega)
-      setStatus('Permiso de avisos…');
-      const notifOk = await ensureNotificationPermission();
-
-      await api.savePushSubscription({
-        customer_id: customer.id,
-        branch_id: branch.id,
-        device_id: deviceId,
-        endpoint: `local://${deviceId}`,
-        keys: { source: 'web-notification-api' },
-      });
-
-      // 2) Ubicación opcional: si niega, igual queda suscrito a promos
-      setStatus('Permiso de ubicación (opcional)…');
-      let geoOk = false;
-      try {
-        await requestCurrentPosition();
-        geoOk = true;
-      } catch (geoErr) {
-        setError(geoErrorMessage(geoErr));
-      }
-
-      setSubscribed(true);
-      if (geoOk && notifOk) {
-        setStatus('Listo. Promos + ubicación activadas.');
-        await startGeofence(customer.id, branch);
-      } else if (notifOk && !geoOk) {
-        setStatus(
-          'Quedaste suscrito a las promos. Para avisos cuando estés cerca, activa la ubicación en Ajustes.',
-        );
-      } else if (!notifOk && geoOk) {
-        setStatus('Registro listo. Activa notificaciones en Ajustes para recibir avisos.');
-        await startGeofence(customer.id, branch);
-      } else {
-        setStatus(
-          'Registro listo. Activa notificaciones y ubicación en Ajustes del celular para la experiencia completa.',
-        );
-      }
+      setStatus('');
+      setPhase('location');
     } catch (e) {
       setError(String((e as Error).message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Pedir ubicación con gesto del usuario + coaching para tocar Permitir */
+  async function enableLocation() {
+    if (!branch || !customerId) return;
+    setError('');
+    setBusy(true);
+    setStatus('Cuando salga el aviso del celular, toca Permitir');
+    try {
+      await requestCurrentPosition();
+      setGeoOk(true);
+      setError('');
+      setStatus('Ubicación activada ✓');
+      setPhase('notifications');
+    } catch (geoErr) {
+      setGeoOk(false);
+      setError(geoErrorMessage(geoErr));
       setStatus('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enableNotifications() {
+    if (!branch || !customerId) return;
+    setError('');
+    setBusy(true);
+    setStatus('Cuando salga el aviso, toca Permitir');
+    try {
+      const ok = await ensureNotificationPermission();
+      setNotifOk(ok);
+      await api.savePushSubscription({
+        customer_id: customerId,
+        branch_id: branch.id,
+        device_id: getDeviceId(),
+        endpoint: `local://${getDeviceId()}`,
+        keys: { source: 'web-notification-api' },
+      });
+      setPhase('done');
+      setStatus(
+        ok
+          ? 'Todo listo. Promos + ubicación + avisos.'
+          : 'Registro listo. Activa notificaciones en Ajustes si quieres avisos.',
+      );
+      if (geoOk) await startGeofence(customerId, branch);
+    } catch (e) {
+      setError(String((e as Error).message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryLocation() {
+    await enableLocation();
+    if (phase === 'done' && customerId && branch) {
+      try {
+        await requestCurrentPosition();
+        setGeoOk(true);
+        setError('');
+        await startGeofence(customerId, branch);
+        setStatus('Ubicación reactivada ✓');
+      } catch (e) {
+        setError(geoErrorMessage(e));
+      }
     }
   }
 
   useEffect(() => {
-    if (!subscribed || !branch) return;
-    const customerId = getCustomerIdForBranch(branch.id);
-    if (customerId) void startGeofence(customerId, branch);
+    if (phase !== 'done' || !branch || !customerId || !geoOk) return;
+    void startGeofence(customerId, branch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subscribed, branch?.id]);
+  }, [phase, branch?.id, customerId, geoOk]);
 
   if (loading) {
     return (
@@ -220,8 +256,8 @@ export function ClientPage() {
       <main className="cafe-skin mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <p className="text-[#9a3412]">{error}</p>
         <p className="mt-3 text-sm text-[#6b5344]">
-          El local aún no está publicado. Ve al{' '}
-          <Link className="font-semibold text-[#3b2416] underline" to="/admin">
+          Ve al{' '}
+          <Link className="font-semibold underline" to="/admin">
             panel DIGIYA
           </Link>
           .
@@ -232,7 +268,64 @@ export function ClientPage() {
 
   return (
     <main className="cafe-skin relative min-h-screen pb-16">
-      {/* Full-bleed café hero */}
+      {/* Modal coaching ubicación */}
+      {phase === 'location' && (
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 px-4 pb-8 sm:items-center">
+          <div className="w-full max-w-md rounded-[1.75rem] bg-[#faf4ec] p-6 shadow-2xl">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8b6914] uppercase">
+              Paso 1 de 2 · Ubicación
+            </p>
+            <h3 className="font-display mt-2 text-3xl text-[#2a1810]">Activa tu ubicación</h3>
+            <p className="mt-3 text-sm leading-relaxed text-[#6b5344]">
+              Así {branch?.name} puede avisarte cuando estés cerca. En el siguiente mensaje del
+              celular toca <strong>Permitir</strong> (no “No permitir”).
+            </p>
+            <ul className="mt-4 space-y-2 rounded-2xl bg-white/80 p-4 text-sm text-[#3b2416]">
+              <li>1. Toca el botón verde abajo</li>
+              <li>2. En el aviso de Safari/Chrome → <strong>Permitir</strong></li>
+              <li>3. Si ya dijiste que no: Ajustes → Safari → Ubicación → Preguntar / Permitir</li>
+            </ul>
+            {error ? <p className="mt-3 text-sm text-[#9a3412]">{error}</p> : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void enableLocation()}
+              className="cafe-btn mt-5 w-full bg-[#167a5a]"
+            >
+              {busy ? 'Esperando permiso…' : 'Permitir ubicación ahora'}
+            </button>
+            <p className="mt-3 text-center text-[11px] text-[#8a7260]">
+              Sin ubicación igual puedes recibir promos; con ubicación te avisamos cerca del local.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Modal notificaciones */}
+      {phase === 'notifications' && (
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 px-4 pb-8 sm:items-center">
+          <div className="w-full max-w-md rounded-[1.75rem] bg-[#faf4ec] p-6 shadow-2xl">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8b6914] uppercase">
+              Paso 2 de 2 · Avisos
+            </p>
+            <h3 className="font-display mt-2 text-3xl text-[#2a1810]">Activa notificaciones</h3>
+            <p className="mt-3 text-sm leading-relaxed text-[#6b5344]">
+              Para enviarte las promos nuevas. En el aviso del celular toca{' '}
+              <strong>Permitir</strong>.
+            </p>
+            {error ? <p className="mt-3 text-sm text-[#9a3412]">{error}</p> : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void enableNotifications()}
+              className="cafe-btn mt-5 w-full"
+            >
+              {busy ? 'Esperando permiso…' : 'Permitir notificaciones'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <section className="relative h-[42vh] min-h-[280px] w-full overflow-hidden bg-[#3b2416]">
         <img
           src={heroImg}
@@ -246,13 +339,9 @@ export function ClientPage() {
         <div className="absolute inset-x-0 bottom-0 px-5 pb-8 pt-16">
           <div className="animate-rise flex items-center gap-3">
             {logo ? (
-              <img
-                src={logo}
-                alt=""
-                className="h-14 w-14 rounded-2xl object-cover ring-2 ring-white/30"
-              />
+              <img src={logo} alt="" className="h-14 w-14 rounded-2xl object-cover ring-2 ring-white/30" />
             ) : (
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f3e6d8] font-display text-2xl text-[#3b2416] ring-2 ring-white/20">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f3e6d8] font-display text-2xl text-[#3b2416]">
                 {(branch?.name || 'C').slice(0, 1)}
               </div>
             )}
@@ -266,14 +355,13 @@ export function ClientPage() {
             </div>
           </div>
           {branch?.address ? (
-            <p className="animate-rise-delay mt-3 max-w-sm text-sm text-white/75">{branch.address}</p>
+            <p className="mt-3 max-w-sm text-sm text-white/75">{branch.address}</p>
           ) : null}
         </div>
       </section>
 
       <div className="relative z-10 mx-auto -mt-6 max-w-md px-4">
-        {/* Promo menu card */}
-        <article className="cafe-card animate-rise-delay overflow-hidden">
+        <article className="cafe-card overflow-hidden">
           <div className="border-b border-[#eadfce] bg-[#faf4ec] px-5 py-3">
             <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8b6914] uppercase">
               Promo del día
@@ -286,35 +374,26 @@ export function ClientPage() {
                   {featured.title}
                 </h2>
                 {featured.price ? (
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-3xl font-bold tracking-tight text-[#b45309]">
-                      S/ {featured.price}
-                    </span>
-                    <span className="text-sm text-[#8a7260]">en mostrador</span>
-                  </div>
+                  <p className="text-3xl font-bold text-[#b45309]">S/ {featured.price}</p>
                 ) : null}
                 <p className="text-[15px] leading-relaxed text-[#6b5344]">{featured.description}</p>
               </>
             ) : (
-              <p className="text-sm text-[#6b5344]">Hoy no hay promo activa. Vuelve pronto.</p>
+              <p className="text-sm text-[#6b5344]">Hoy no hay promo activa.</p>
             )}
           </div>
         </article>
 
-        {/* CTA card — client language, café first */}
-        {!subscribed ? (
-          <section className="cafe-card animate-rise-late mt-4 space-y-4 p-5">
-            <div>
-              <h3 className="text-lg font-semibold text-[#2a1810]">
-                ¿Quieres las promos de {branch?.name}?
-              </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#6b5344]">
-                Actívalas una vez. Cuando publiquemos 2x1, descuentos o especiales, te avisamos —
-                sin volver a escanear el QR.
-              </p>
-            </div>
-
-            <label className="flex items-start gap-3 rounded-2xl bg-[#f3e6d8]/70 p-3.5 text-sm leading-snug text-[#3b2416]">
+        {phase === 'consent' && (
+          <section className="cafe-card mt-4 space-y-4 p-5">
+            <h3 className="text-lg font-semibold text-[#2a1810]">
+              ¿Quieres las promos de {branch?.name}?
+            </h3>
+            <p className="text-sm text-[#6b5344]">
+              Después te pediremos <strong>ubicación</strong> y <strong>notificaciones</strong>. En
+              ambos avisos toca <strong>Permitir</strong>.
+            </p>
+            <label className="flex items-start gap-3 rounded-2xl bg-[#f3e6d8]/70 p-3.5 text-sm text-[#3b2416]">
               <input
                 type="checkbox"
                 className="mt-0.5 h-4 w-4 accent-[#8b5a2b]"
@@ -322,41 +401,52 @@ export function ClientPage() {
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span>
-                Acepto recibir promociones de <strong>{branch?.name}</strong>. Este consentimiento
-                es aparte de los permisos del celular.
+                Acepto recibir promociones de <strong>{branch?.name}</strong>.
               </span>
             </label>
-
-            <button type="button" onClick={acceptPromos} className="cafe-btn w-full">
-              Sí, quiero las promociones
+            {error ? <p className="text-sm text-[#9a3412]">{error}</p> : null}
+            <button type="button" disabled={busy} onClick={() => void startConsent()} className="cafe-btn w-full">
+              {busy ? 'Registrando…' : 'Continuar y activar ubicación'}
             </button>
-            <p className="text-center text-[11px] text-[#8a7260]">
-              Pediremos avisos y, si quieres, ubicación para promos cerca del local
-            </p>
-          </section>
-        ) : (
-          <section className="cafe-card animate-rise-late mt-4 border-[#c4e0c8] bg-[#f3faf4] p-5">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#3d7a4a]" />
-              <h3 className="font-semibold text-[#2a1810]">Ya estás en la lista</h3>
-            </div>
-            <p className="mt-2 text-sm text-[#6b5344]">
-              Te avisaremos de nuevas promos de {branch?.name}. Si te acercas al local, también
-              podemos recordártelo.
-            </p>
-            <p className="mt-3 inline-flex rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#3d7a4a] ring-1 ring-[#c4e0c8]">
-              {geoStatus}
-            </p>
           </section>
         )}
 
-        {(status || error) && (
+        {phase === 'done' && (
+          <section className="cafe-card mt-4 space-y-3 border-[#c4e0c8] bg-[#f3faf4] p-5">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#3d7a4a]" />
+              <h3 className="font-semibold text-[#2a1810]">Estás en la lista</h3>
+            </div>
+            <p className="text-sm text-[#6b5344]">
+              {geoOk ? 'Ubicación ON · ' : 'Ubicación pendiente · '}
+              {notifOk ? 'Avisos ON' : 'Avisos pendientes'}
+            </p>
+            <p className="inline-flex rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#3d7a4a] ring-1 ring-[#c4e0c8]">
+              {geoStatus}
+            </p>
+            {!geoOk && (
+              <div className="rounded-2xl bg-white p-4 text-sm text-[#3b2416]">
+                <p className="font-semibold">Para activar ubicación en iPhone:</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-[#6b5344]">
+                  <li>Ajustes → Safari → Ubicación → Preguntar / Permitir</li>
+                  <li>O Ajustes → busca el sitio → Ubicación → Permitir</li>
+                  <li>Vuelve aquí y toca el botón</li>
+                </ol>
+                <button type="button" className="cafe-btn mt-4 w-full bg-[#167a5a]" onClick={() => void retryLocation()}>
+                  Activar ubicación ahora
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {(status || (error && phase === 'done')) && (
           <p
             className={`mt-4 rounded-2xl px-4 py-3 text-sm ${
-              error ? 'bg-[#fef2f2] text-[#9a3412]' : 'bg-[#f3e6d8] text-[#3b2416]'
+              error && !status ? 'bg-[#fef2f2] text-[#9a3412]' : 'bg-[#f3e6d8] text-[#3b2416]'
             }`}
           >
-            {error || status}
+            {status || error}
           </p>
         )}
 
