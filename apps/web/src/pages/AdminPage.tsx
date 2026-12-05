@@ -101,6 +101,9 @@ export function AdminPage() {
     if (!unlocked) return;
     void run('Cargando panel…', 'Un momento', async () => {
       await refresh();
+      // Si el negocio ya existe, no obligar a re-guardar ubicación
+      const branches = await api.listBranches();
+      if (branches.items[0]) setStep(2);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unlocked]);
@@ -254,8 +257,16 @@ export function AdminPage() {
         ends_at: promo.endsAt,
         active: false,
       });
+      setPromo({
+        title: '',
+        description: '',
+        price: '',
+        imageUrl: '',
+        startsAt: '',
+        endsAt: '',
+      });
       await refresh();
-    }, 'Promoción creada. Puedes publicarla o seguir al QR.');
+    }, 'Promoción creada. Puedes publicar otra o ir al QR.');
   }
 
   async function publish(id: string) {
@@ -435,22 +446,25 @@ export function AdminPage() {
         ) : null}
       </header>
 
-      {/* Stepper — un paso a la vez */}
+      {/* Stepper — clic libre entre pasos */}
       <ol className="mt-8 flex flex-wrap gap-2">
         {STEPS.map((s) => (
           <li key={s.id} className="flex items-center gap-2">
-            <div
-              className={`rounded-2xl px-3 py-2 text-sm ${
+            <button
+              type="button"
+              disabled={busy || (s.id > 1 && !branch)}
+              onClick={() => setStep(s.id)}
+              className={`rounded-2xl px-3 py-2 text-left text-sm transition ${
                 step === s.id
                   ? 'bg-digiya-ink text-white'
-                  : step > s.id
-                    ? 'bg-digiya-mist text-digiya-forest'
+                  : branch || s.id === 1
+                    ? 'bg-digiya-mist text-digiya-forest hover:bg-digiya-mint/30'
                     : 'bg-white/70 text-digiya-mute'
               }`}
             >
               <span className="font-semibold">{s.id}. {s.title}</span>
               <span className="mt-0.5 block text-[11px] opacity-80">{s.hint}</span>
-            </div>
+            </button>
             {s.id < 4 ? <span className="hidden text-digiya-line sm:inline">→</span> : null}
           </li>
         ))}
@@ -584,8 +598,18 @@ export function AdminPage() {
                 className="w-full accent-digiya-leaf"
               />
               <button type="button" disabled={busy} onClick={saveBusiness} className="ui-btn-primary w-full py-3">
-                Guardar y continuar → Promos
+                {branch ? 'Actualizar negocio' : 'Guardar y continuar → Promos'}
               </button>
+              {branch ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setStep(2)}
+                  className="ui-btn-secondary w-full"
+                >
+                  Ya está guardado → Ir a Promos / QR
+                </button>
+              ) : null}
             </div>
             <div>
               <GeofenceMap
@@ -759,8 +783,8 @@ export function AdminPage() {
                 <div className="ui-panel flex flex-col justify-center p-6 sm:p-8">
                   <h2 className="font-display text-2xl">3. Código QR</h2>
                   <p className="mt-2 text-sm text-digiya-mute">
-                    El cliente escanea → pone su nombre → Permitir. En iPhone: Compartir → Añadir a
-                    pantalla de inicio para que le lleguen los avisos.
+                    Un QR por local. El cliente escanea → pone su nombre → toca Permitir. Puedes
+                    volver aquí cuando quieras y descargar de nuevo.
                   </p>
                   <a className="mt-4 break-all text-sm font-semibold text-digiya-signal" href={clientUrl}>
                     {clientUrl || '…'}
@@ -790,17 +814,22 @@ export function AdminPage() {
             <div className="ui-panel p-5 sm:p-6">
               <h2 className="font-display text-2xl">4. Clientes</h2>
               <ul className="mt-4 space-y-2">
-                {customers.map((c) => (
-                  <li key={c.id} className="rounded-xl bg-digiya-mist/70 px-3 py-2.5 text-sm">
-                    <span className="font-semibold">{c.name || 'Sin nombre'}</span>
-                    <span className="ml-2 font-mono text-xs text-digiya-mute">
-                      {c.device_id.slice(0, 8)}…
-                    </span>
-                    <span className="ui-chip ml-2">
-                      {c.marketing_opt_in ? 'Avisos OK' : 'Sin consent'}
-                    </span>
-                  </li>
-                ))}
+                {customers.map((c) => {
+                  const raw = String(c.name || '').trim();
+                  const looksIso = /^\d{4}-\d{2}-\d{2}T/.test(raw);
+                  const label = !raw || looksIso ? 'Sin nombre' : raw;
+                  return (
+                    <li key={c.id} className="rounded-xl bg-digiya-mist/70 px-3 py-2.5 text-sm">
+                      <span className="font-semibold">{label}</span>
+                      <span className="ui-chip ml-2">
+                        {c.marketing_opt_in ? 'Avisos OK' : 'Sin consent'}
+                      </span>
+                      {c.has_subscription ? (
+                        <span className="ui-chip ml-1">Suscrito</span>
+                      ) : null}
+                    </li>
+                  );
+                })}
                 {!customers.length && (
                   <li className="text-sm text-digiya-mute">Nadie escaneó aún. Comparte el QR.</li>
                 )}

@@ -42,7 +42,7 @@ var HEADERS = {
   coupons: ['id', 'campaign_id', 'customer_id', 'code', 'used', 'created_at'],
 };
 
-var DEFAULT_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 horas
+var DEFAULT_COOLDOWN_MS = 2 * 60 * 1000; // 2 min (antes 4h; permite re-publicar al probar)
 var MAX_GPS_ACCURACY_M = 100;
 
 function doGet(e) {
@@ -77,6 +77,10 @@ function handleRequest(e, method) {
       case 'setup':
         requireAdmin_(data);
         result = setupSpreadsheet_();
+        break;
+      case 'repairCustomers':
+        requireAdmin_(data);
+        result = repairCustomersNames_();
         break;
       case 'pollNotifications':
         result = pollNotifications_(data);
@@ -199,12 +203,15 @@ function getSpreadsheet_() {
 function health_() {
   var ss = getSpreadsheet_();
   ensureSchema_();
+  var repair = { fixed: 0 };
+  try { repair = repairCustomersNames_(); } catch (e) { /* ignore */ }
   return {
     ok: true,
     service: 'DIGIYA-SHEETS',
     ts: new Date().toISOString(),
     spreadsheetId: ss.getId(),
     spreadsheetUrl: ss.getUrl(),
+    customersRepaired: repair.fixed || 0,
   };
 }
 
@@ -330,9 +337,30 @@ function findWhere_(name, predicate) {
   return listRows_(name).filter(predicate);
 }
 
+/** Cabeceras reales de la hoja (orden en Sheets), no el array HEADERS fijo */
+function sheetHeaders_(name) {
+  var sheet = getSheet_(name);
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '');
+  });
+  // Si faltan columnas del schema, ensureSchema_ las agrega
+  var missing = HEADERS[name].filter(function (h) {
+    return headers.indexOf(h) < 0;
+  });
+  if (missing.length) {
+    ensureSchema_();
+    lastCol = Math.max(sheet.getLastColumn(), 1);
+    headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+      return String(h || '');
+    });
+  }
+  return headers.filter(function (h) { return !!h; });
+}
+
 function appendRow_(name, obj) {
   var sheet = getSheet_(name);
-  var headers = HEADERS[name];
+  var headers = sheetHeaders_(name);
   var row = headers.map(function (h) {
     var v = obj[h];
     if (v === undefined || v === null) return '';
@@ -341,6 +369,33 @@ function appendRow_(name, obj) {
   });
   sheet.appendRow(row);
   return normalizeRow_(name, obj);
+}
+
+/** Repara clientes donde name y created_at quedaron intercambiados por un bug de columnas */
+function repairCustomersNames_() {
+  var sheet = getSheet_('customers');
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return { fixed: 0 };
+  var headers = values[0];
+  var nameIdx = headers.indexOf('name');
+  var createdIdx = headers.indexOf('created_at');
+  if (nameIdx < 0 || createdIdx < 0) return { fixed: 0, reason: 'sin columnas name/created_at' };
+  var isoRe = /^\d{4}-\d{2}-\d{2}T/;
+  var fixed = 0;
+  for (var i = 1; i < values.length; i++) {
+    var nameVal = String(values[i][nameIdx] || '');
+    var createdVal = String(values[i][createdIdx] || '');
+    // Caso bug: name tiene ISO y created_at tiene el nombre (o vacío raro)
+    if (isoRe.test(nameVal) && !isoRe.test(createdVal)) {
+      values[i][nameIdx] = createdVal;
+      values[i][createdIdx] = nameVal;
+      fixed++;
+    }
+  }
+  if (fixed) {
+    sheet.getRange(1, 1, values.length, headers.length).setValues(values);
+  }
+  return { fixed: fixed };
 }
 
 function updateRowById_(name, id, patch) {
@@ -658,6 +713,7 @@ function listSubscribers_(branchId) {
 }
 
 function listCustomersWithMeta_(branchId) {
+  try { repairCustomersNames_(); } catch (e) { /* ignore */ }
   var customers = listRows_('customers');
   if (branchId) customers = customers.filter(function (c) { return c.branch_id === branchId; });
   var consents = listRows_('user_consents');
@@ -665,11 +721,13 @@ function listCustomersWithMeta_(branchId) {
   return customers.map(function (c) {
     var consent = consents.filter(function (x) { return x.customer_id === c.id; })[0];
     var sub = subs.filter(function (x) { return x.customer_id === c.id; })[0];
+    var displayName = String(c.name || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}T/.test(displayName)) displayName = '';
     return {
       id: c.id,
       device_id: c.device_id,
       branch_id: c.branch_id,
-      name: c.name || '',
+      name: displayName,
       created_at: c.created_at,
       marketing_opt_in: !!(consent && consent.marketing_opt_in),
       has_subscription: !!sub,
@@ -702,6 +760,8 @@ function wasNotifiedRecently_(customerId, campaignId, trigger) {
   var latest = logs.sort(function (a, b) {
     return new Date(b.created_at) - new Date(a.created_at);
   })[0];
+  // Si sigue en cola y aún no se entregó, no duplicar
+  if (latest.status === 'queued') return true;
   var t = new Date(latest.created_at).getTime();
   return Date.now() - t < DEFAULT_COOLDOWN_MS;
 }

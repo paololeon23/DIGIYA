@@ -7,8 +7,6 @@ import {
   getCustomerIdForBranch,
   getDeviceId,
   getSavedName,
-  isIos,
-  isStandaloneApp,
   requestCurrentPosition,
   setCustomerIdForBranch,
   setSavedName,
@@ -53,8 +51,6 @@ export function ClientPage() {
     () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
   );
   const [privateMode] = useState(() => isPrivateBrowsing());
-  const [ios] = useState(() => isIos());
-  const [standalone, setStandalone] = useState(() => isStandaloneApp());
   const [geoStatus, setGeoStatus] = useState('');
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const watchId = useRef<number | null>(null);
@@ -65,14 +61,6 @@ export function ClientPage() {
   const photo = (branch?.photo_url || featured?.image_url || '').trim();
   const heroImg = photo || CAFE_HERO;
   const logo = (branch?.logo_url || business?.logo_url || '').trim();
-  const needsHomeScreen = ios && !standalone;
-
-  useEffect(() => {
-    const sync = () => setStandalone(isStandaloneApp());
-    sync();
-    window.addEventListener('focus', sync);
-    return () => window.removeEventListener('focus', sync);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,8 +93,7 @@ export function ClientPage() {
     const deliver = async (items: Incoming[]) => {
       for (const n of items) {
         setIncoming(n);
-        const shown = await showLocalNotification(n.title, n.body, n.url);
-        if (!shown) setStatus(n.title);
+        await showLocalNotification(n.title, n.body, n.url);
       }
     };
     const tick = async () => {
@@ -173,11 +160,10 @@ export function ClientPage() {
     );
   }
 
-  /** Un toque: registro + GPS + avisos (como Rondafy: escanear y listo) */
   async function activate() {
     if (!branch) return;
     if (privateMode) {
-      setError('Cierra Navegación privada y abre el link normal. En privada el iPhone bloquea todo.');
+      setError('Cierra Navegación privada y abre el link normal.');
       return;
     }
     if (!name.trim()) {
@@ -189,7 +175,7 @@ export function ClientPage() {
     setBusy(true);
 
     try {
-      setStatus('Guardando…');
+      setStatus('Registrando…');
       const deviceId = getDeviceId();
       const customer = await api.registerCustomer(deviceId, branch.id, name.trim());
       customerIdRef.current = customer.id;
@@ -209,33 +195,23 @@ export function ClientPage() {
         setGeoStatus(geoErrorMessage(geoErr));
       }
 
-      let notifOn = false;
-      if (!needsHomeScreen) {
-        setStatus('Toca Permitir en avisos…');
-        notifOn = await ensureNotificationPermission();
-        setNotifOk(notifOn);
-      }
+      setStatus('Toca Permitir en avisos…');
+      const notifOn = await ensureNotificationPermission();
+      setNotifOk(notifOn);
 
       await api.savePushSubscription({
         customer_id: customer.id,
         branch_id: branch.id,
         device_id: deviceId,
         endpoint: `local://${deviceId}`,
-        keys: { source: 'web', name: name.trim(), ios: String(ios), standalone: String(standalone) },
+        keys: { source: 'web', name: name.trim() },
       });
 
       setDone(true);
       if (locationOn) await startGeofence(customer.id, branch);
-
-      if (needsHomeScreen) {
-        setStatus(`Listo, ${name.trim()}. Un paso más abajo → Añadir a inicio para que te lleguen los avisos.`);
-      } else if (notifOn && locationOn) {
-        setStatus(`Listo, ${name.trim()}. Ya te llegarán las promos.`);
-      } else if (locationOn) {
-        setStatus(`Listo, ${name.trim()}. Estás en la lista. Activa avisos si el iPhone lo pide.`);
-      } else {
-        setStatus(`Listo, ${name.trim()}. Quedaste registrado. Activa ubicación abajo.`);
-      }
+      setStatus(
+        `Listo, ${name.trim()}. Ya estás en la lista${notifOn ? ' y con avisos' : ''}.`,
+      );
     } catch (e) {
       setError(String((e as Error).message || e));
       setStatus('');
@@ -252,7 +228,6 @@ export function ClientPage() {
     }
     setBusy(true);
     setError('');
-    setStatus('Toca Permitir…');
     try {
       await requestCurrentPosition();
       setGeoOk(true);
@@ -268,15 +243,10 @@ export function ClientPage() {
 
   async function enableNotifs() {
     setBusy(true);
-    setError('');
     try {
-      if (needsHomeScreen) {
-        setError('Primero: Compartir → Añadir a pantalla de inicio. Luego abre el icono y vuelve aquí.');
-        return;
-      }
       const ok = await ensureNotificationPermission();
       setNotifOk(ok);
-      setStatus(ok ? 'Avisos activados ✓' : 'El iPhone bloqueó los avisos. Revisa Ajustes → Notificaciones.');
+      setStatus(ok ? 'Avisos activados ✓' : 'El celular bloqueó los avisos. Revisa Ajustes → Safari.');
     } finally {
       setBusy(false);
     }
@@ -314,7 +284,7 @@ export function ClientPage() {
           <button
             type="button"
             onClick={() => setIncoming(null)}
-            className="mx-auto flex w-full max-w-md items-start gap-3 rounded-2xl bg-[#1c1410]/95 px-4 py-3 text-left text-white shadow-lg backdrop-blur"
+            className="mx-auto flex w-full max-w-md items-start gap-3 rounded-2xl bg-[#1c1410]/95 px-4 py-3 text-left text-white shadow-lg"
           >
             <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f3e6d8] text-lg text-[#3b2416]">
               {(branch?.name || 'D').slice(0, 1)}
@@ -362,7 +332,7 @@ export function ClientPage() {
       <div className="mx-auto -mt-5 max-w-md px-4">
         {privateMode && (
           <div className="mb-3 rounded-2xl bg-[#9a3412] px-4 py-3 text-sm text-white">
-            Estás en <strong>Navegación privada</strong>. Ciérrala y abre el link normal — si no, no hay GPS ni avisos.
+            Estás en <strong>Navegación privada</strong>. Ciérrala y abre el link normal.
           </div>
         )}
 
@@ -390,8 +360,7 @@ export function ClientPage() {
             <div>
               <h3 className="text-lg font-semibold text-[#2a1810]">Recibir avisos</h3>
               <p className="mt-1 text-sm text-[#6b5344]">
-                Como en 10 segundos: tu nombre y un toque. En el aviso del iPhone elige{' '}
-                <strong>Permitir</strong>.
+                Tu nombre y un toque. En el aviso del celular elige <strong>Permitir</strong>.
               </p>
             </div>
             <label>
@@ -413,76 +382,32 @@ export function ClientPage() {
             </button>
           </section>
         ) : (
-          <section className="cafe-card mt-4 space-y-4 overflow-hidden p-0">
-            {/* Tarjeta estilo Wallet */}
-            <div className="bg-gradient-to-br from-[#3b2416] to-[#1c1410] px-5 py-5 text-white">
-              <p className="text-[10px] font-semibold tracking-widest text-[#e8c9a8] uppercase">
-                Tu acceso · {branch?.name}
-              </p>
-              <h3 className="mt-1 font-display text-2xl">
-                {name || getSavedName() || 'Cliente'} ✓
-              </h3>
-              <p className="mt-2 text-sm text-white/75">
-                Ya estás en la lista. Cuando publiquen una promo, te llega el aviso.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold">
-                <span
-                  className={`rounded-full px-2.5 py-1 ${geoOk ? 'bg-[#3d7a4a]' : 'bg-white/15'}`}
-                >
-                  {geoOk ? 'GPS ON' : 'GPS pendiente'}
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-1 ${notifOk ? 'bg-[#3d7a4a]' : 'bg-white/15'}`}
-                >
-                  {notifOk ? 'Avisos ON' : needsHomeScreen ? 'Falta icono' : 'Avisos pendiente'}
-                </span>
-              </div>
-              {geoStatus ? <p className="mt-3 text-xs text-[#e8c9a8]">{geoStatus}</p> : null}
-            </div>
-
-            <div className="space-y-3 px-5 pb-5">
-              {needsHomeScreen && (
-                <div className="rounded-2xl border border-[#eadfce] bg-[#faf4ec] p-4 text-sm text-[#3b2416]">
-                  <p className="font-semibold">Para que te llegue en el iPhone (como Rondafy):</p>
-                  <ol className="mt-2 list-decimal space-y-1 pl-4 text-[#6b5344]">
-                    <li>
-                      Abajo toca <strong>Compartir</strong> (cuadrado con flecha)
-                    </li>
-                    <li>
-                      Elige <strong>Añadir a pantalla de inicio</strong>
-                    </li>
-                    <li>
-                      Abre el icono <strong>DIGIYA</strong> y toca Activar avisos
-                    </li>
-                  </ol>
-                </div>
-              )}
-
-              {!geoOk && (
-                <button
-                  type="button"
-                  disabled={busy || privateMode}
-                  onClick={() => void retryGeo()}
-                  className="cafe-btn w-full bg-[#167a5a]"
-                >
-                  Activar ubicación
-                </button>
-              )}
-
-              {!notifOk && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void enableNotifs()}
-                  className="cafe-btn w-full"
-                >
-                  {needsHomeScreen ? 'Ya añadí el icono → Activar avisos' : 'Activar avisos'}
-                </button>
-              )}
-
-              {error ? <p className="text-sm text-[#9a3412]">{error}</p> : null}
-              {status ? <p className="text-sm text-[#3b2416]">{status}</p> : null}
-            </div>
+          <section className="cafe-card mt-4 space-y-3 bg-[#f3faf4] p-5">
+            <h3 className="font-semibold text-[#2a1810]">
+              Listo{name || getSavedName() ? `, ${name || getSavedName()}` : ''} ✓
+            </h3>
+            <p className="text-sm text-[#6b5344]">
+              {geoOk ? 'Ubicación activa' : 'Ubicación pendiente'} ·{' '}
+              {notifOk ? 'Avisos OK' : 'Avisos pendiente'} · Estás en la lista.
+            </p>
+            {geoStatus ? <p className="text-xs font-semibold text-[#3d7a4a]">{geoStatus}</p> : null}
+            {!geoOk && (
+              <button
+                type="button"
+                disabled={busy || privateMode}
+                onClick={() => void retryGeo()}
+                className="cafe-btn w-full bg-[#167a5a]"
+              >
+                Activar ubicación
+              </button>
+            )}
+            {!notifOk && (
+              <button type="button" disabled={busy} onClick={() => void enableNotifs()} className="cafe-btn w-full">
+                Activar avisos
+              </button>
+            )}
+            {error ? <p className="text-sm text-[#9a3412]">{error}</p> : null}
+            {status ? <p className="text-sm text-[#3b2416]">{status}</p> : null}
           </section>
         )}
 
