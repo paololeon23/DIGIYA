@@ -759,7 +759,8 @@ export function AdminPage() {
                 <div className="ui-panel flex flex-col justify-center p-6 sm:p-8">
                   <h2 className="font-display text-2xl">3. Código QR</h2>
                   <p className="mt-2 text-sm text-digiya-mute">
-                    El cliente escanea una vez. Logo/foto no son obligatorios.
+                    El cliente escanea → pone su nombre → Permitir. En iPhone: Compartir → Añadir a
+                    pantalla de inicio para que le lleguen los avisos.
                   </p>
                   <a className="mt-4 break-all text-sm font-semibold text-digiya-signal" href={clientUrl}>
                     {clientUrl || '…'}
@@ -791,9 +792,12 @@ export function AdminPage() {
               <ul className="mt-4 space-y-2">
                 {customers.map((c) => (
                   <li key={c.id} className="rounded-xl bg-digiya-mist/70 px-3 py-2.5 text-sm">
-                    <span className="font-mono text-xs">{c.device_id.slice(0, 8)}…</span>
+                    <span className="font-semibold">{c.name || 'Sin nombre'}</span>
+                    <span className="ml-2 font-mono text-xs text-digiya-mute">
+                      {c.device_id.slice(0, 8)}…
+                    </span>
                     <span className="ui-chip ml-2">
-                      {c.marketing_opt_in ? 'Consent OK' : 'Sin consent'}
+                      {c.marketing_opt_in ? 'Avisos OK' : 'Sin consent'}
                     </span>
                   </li>
                 ))}

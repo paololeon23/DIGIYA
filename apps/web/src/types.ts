@@ -38,6 +38,7 @@ export interface Customer {
   id: string;
   device_id: string;
   branch_id: string;
+  name?: string;
   created_at: string;
   marketing_opt_in?: boolean;
   has_subscription?: boolean;

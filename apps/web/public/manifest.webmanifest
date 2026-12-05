@@ -1,0 +1,19 @@
+{
+  "name": "DIGIYA Promos",
+  "short_name": "DIGIYA",
+  "description": "Promociones del café cerca de ti",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7efe4",
+  "theme_color": "#3b2416",
+  "icons": [
+    {
+      "src": "/digiya-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

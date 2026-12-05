@@ -14,7 +14,7 @@ interface Db {
   businesses: Business[];
   branches: Branch[];
   campaigns: Campaign[];
-  customers: Array<{ id: string; device_id: string; branch_id: string; created_at: string }>;
+  customers: Array<{ id: string; device_id: string; branch_id: string; name?: string; created_at: string }>;
   user_consents: Array<{ id: string; customer_id: string; marketing_opt_in: boolean; consented_at: string }>;
   push_subscriptions: Array<{
     id: string;
