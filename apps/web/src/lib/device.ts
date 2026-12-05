@@ -1,7 +1,6 @@
 import { uuid } from './uuid';
 
 const DEVICE_KEY = 'digiya_device_id';
-const NAME_KEY = 'digiya_customer_name';
 
 export function getDeviceId() {
   let id = localStorage.getItem(DEVICE_KEY);
@@ -18,27 +17,6 @@ export function getCustomerIdForBranch(branchId: string) {
 
 export function setCustomerIdForBranch(branchId: string, customerId: string) {
   localStorage.setItem(`digiya_customer_${branchId}`, customerId);
-}
-
-export function getSavedName() {
-  return localStorage.getItem(NAME_KEY) || '';
-}
-
-export function setSavedName(name: string) {
-  localStorage.setItem(NAME_KEY, name.trim());
-}
-
-export function isIos(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
-
-/** App abierta desde icono en pantalla de inicio (necesario para avisos en iPhone) */
-export function isStandaloneApp(): boolean {
-  if (typeof window === 'undefined') return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return nav.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 }
 
 export async function showLocalNotification(title: string, body: string, url?: string) {
