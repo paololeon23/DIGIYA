@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store
+*.log
+.vite/
+apps/web/data/
+apps/web/dist/
+apps/web/node_modules/
+apps/web/.env

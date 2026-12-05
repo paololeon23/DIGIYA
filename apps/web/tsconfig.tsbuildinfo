@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/geofencemap.tsx","./src/lib/api.ts","./src/lib/device.ts","./src/lib/localstore.ts","./src/pages/adminpage.tsx","./src/pages/clientpage.tsx","./src/pages/homepage.tsx"],"version":"5.7.3"}
