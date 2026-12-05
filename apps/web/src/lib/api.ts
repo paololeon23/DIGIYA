@@ -174,10 +174,11 @@ export const api = {
       device_id,
     }),
 
-  registerCustomer: (device_id: string, branch_id: string) =>
-    callApi<{ id: string; device_id: string; branch_id: string }>('registerCustomer', {
+  registerCustomer: (device_id: string, branch_id: string, name = '') =>
+    callApi<{ id: string; device_id: string; branch_id: string; name?: string }>('registerCustomer', {
       device_id,
       branch_id,
+      name,
     }),
 
   saveConsent: (customer_id: string) =>

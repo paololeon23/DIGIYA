@@ -425,14 +425,20 @@ export async function handleAction(action, payload = {}) {
     }
 
     case 'registerCustomer': {
+      const name = String(payload.name || '').trim();
       const existing = db.customers.find(
         (c) => c.device_id === payload.device_id && c.branch_id === payload.branch_id,
       );
-      if (existing) return existing;
+      if (existing) {
+        if (name) existing.name = name;
+        save(db);
+        return existing;
+      }
       const row = {
         id: uuid(),
         device_id: String(payload.device_id),
         branch_id: String(payload.branch_id),
+        name,
         created_at: now(),
       };
       db.customers.push(row);

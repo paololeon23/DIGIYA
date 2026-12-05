@@ -28,7 +28,7 @@ var HEADERS = {
     'id', 'branch_id', 'title', 'description', 'price', 'image_url',
     'starts_at', 'ends_at', 'schedule_json', 'active', 'published_at', 'created_at',
   ],
-  customers: ['id', 'device_id', 'branch_id', 'created_at'],
+  customers: ['id', 'device_id', 'branch_id', 'name', 'created_at'],
   user_consents: ['id', 'customer_id', 'marketing_opt_in', 'consented_at'],
   push_subscriptions: [
     'id', 'customer_id', 'branch_id', 'endpoint', 'keys_json', 'updated_at',
@@ -219,12 +219,24 @@ function ensureSchema_() {
       sheet = ss.insertSheet(name);
     }
     var headers = HEADERS[name];
-    var range = sheet.getRange(1, 1, 1, headers.length);
-    var current = range.getValues()[0];
+    var lastCol = Math.max(sheet.getLastColumn(), headers.length);
+    var current = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
     var empty = current.every(function (c) { return c === '' || c === null; });
     if (empty) {
-      range.setValues([headers]);
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
       sheet.setFrozenRows(1);
+    } else {
+      // Agrega columnas nuevas (ej. name) sin romper datos
+      var existing = {};
+      current.forEach(function (h, idx) {
+        if (h) existing[String(h)] = idx + 1;
+      });
+      headers.forEach(function (h) {
+        if (!existing[h]) {
+          var col = sheet.getLastColumn() + 1;
+          sheet.getRange(1, col).setValue(h);
+        }
+      });
     }
   });
   // Eliminar hoja por defecto "Hoja 1" si está vacía y sobra
@@ -560,14 +572,21 @@ function publishCampaign_(data) {
 function registerCustomer_(data) {
   if (!data.device_id) throw new Error('device_id requerido');
   if (!data.branch_id) throw new Error('branch_id requerido');
+  var name = String(data.name || '').trim();
   var existing = findWhere_('customers', function (c) {
     return c.device_id === data.device_id && c.branch_id === data.branch_id;
   })[0];
-  if (existing) return existing;
+  if (existing) {
+    if (name && existing.name !== name) {
+      return updateRowById_('customers', existing.id, { name: name });
+    }
+    return existing;
+  }
   return appendRow_('customers', {
     id: uuid_(),
     device_id: data.device_id,
     branch_id: data.branch_id,
+    name: name,
     created_at: nowIso_(),
   });
 }
@@ -650,6 +669,7 @@ function listCustomersWithMeta_(branchId) {
       id: c.id,
       device_id: c.device_id,
       branch_id: c.branch_id,
+      name: c.name || '',
       created_at: c.created_at,
       marketing_opt_in: !!(consent && consent.marketing_opt_in),
       has_subscription: !!sub,

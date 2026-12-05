@@ -52,7 +52,7 @@ export function geoErrorMessage(err: GeolocationPositionError | Error | unknown)
   const code = (err as GeolocationPositionError)?.code;
   const msg = String((err as Error)?.message || err || '');
   if (code === 1 || /denied/i.test(msg)) {
-    return 'Ubicación denegada. Puedes activarla en Ajustes del celular → Safari → Ubicación.';
+    return 'Ubicación bloqueada. Sal de Navegación privada, abre el link normal y toca Permitir. Si ya lo hiciste: Ajustes → Safari → Ubicación → Preguntar.';
   }
   if (code === 2 || /unavailable/i.test(msg)) {
     return 'No se pudo obtener la ubicación. Revisa el GPS.';
