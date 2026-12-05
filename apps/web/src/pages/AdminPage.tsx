@@ -814,22 +814,15 @@ export function AdminPage() {
             <div className="ui-panel p-5 sm:p-6">
               <h2 className="font-display text-2xl">4. Clientes</h2>
               <ul className="mt-4 space-y-2">
-                {customers.map((c) => {
-                  const raw = String(c.name || '').trim();
-                  const looksIso = /^\d{4}-\d{2}-\d{2}T/.test(raw);
-                  const label = !raw || looksIso ? 'Sin nombre' : raw;
-                  return (
-                    <li key={c.id} className="rounded-xl bg-digiya-mist/70 px-3 py-2.5 text-sm">
-                      <span className="font-semibold">{label}</span>
-                      <span className="ui-chip ml-2">
-                        {c.marketing_opt_in ? 'Avisos OK' : 'Sin consent'}
-                      </span>
-                      {c.has_subscription ? (
-                        <span className="ui-chip ml-1">Suscrito</span>
-                      ) : null}
-                    </li>
-                  );
-                })}
+                {customers.map((c, i) => (
+                  <li key={c.id} className="rounded-xl bg-digiya-mist/70 px-3 py-2.5 text-sm">
+                    <span className="font-semibold">Cliente {i + 1}</span>
+                    <span className="ui-chip ml-2">
+                      {c.marketing_opt_in ? 'Avisos OK' : 'Sin consent'}
+                    </span>
+                    {c.has_subscription ? <span className="ui-chip ml-1">Suscrito</span> : null}
+                  </li>
+                ))}
                 {!customers.length && (
                   <li className="text-sm text-digiya-mute">Nadie escaneó aún. Comparte el QR.</li>
                 )}

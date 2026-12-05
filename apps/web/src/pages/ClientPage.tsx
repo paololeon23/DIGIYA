@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import {
   ensureNotificationPermission,
   geoErrorMessage,
   getCustomerIdForBranch,
   getDeviceId,
-  getSavedName,
   requestCurrentPosition,
   setCustomerIdForBranch,
-  setSavedName,
   showLocalNotification,
   watchPosition,
 } from '../lib/device';
@@ -42,7 +40,6 @@ export function ClientPage() {
   const [branch, setBranch] = useState<Branch | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [name, setName] = useState(() => getSavedName());
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -160,14 +157,11 @@ export function ClientPage() {
     );
   }
 
+  /** Un toque: registro anónimo + GPS + avisos */
   async function activate() {
     if (!branch) return;
     if (privateMode) {
       setError('Cierra Navegación privada y abre el link normal.');
-      return;
-    }
-    if (!name.trim()) {
-      setError('Escribe tu nombre');
       return;
     }
 
@@ -175,16 +169,15 @@ export function ClientPage() {
     setBusy(true);
 
     try {
-      setStatus('Registrando…');
+      setStatus('Un momento…');
       const deviceId = getDeviceId();
-      const customer = await api.registerCustomer(deviceId, branch.id, name.trim());
+      const customer = await api.registerCustomer(deviceId, branch.id, '');
       customerIdRef.current = customer.id;
       setCustomerIdForBranch(branch.id, customer.id);
-      setSavedName(name.trim());
       await api.saveConsent(customer.id);
 
       let locationOn = false;
-      setStatus('Toca Permitir en ubicación…');
+      setStatus('Toca Permitir…');
       try {
         await requestCurrentPosition();
         locationOn = true;
@@ -195,7 +188,6 @@ export function ClientPage() {
         setGeoStatus(geoErrorMessage(geoErr));
       }
 
-      setStatus('Toca Permitir en avisos…');
       const notifOn = await ensureNotificationPermission();
       setNotifOk(notifOn);
 
@@ -204,14 +196,12 @@ export function ClientPage() {
         branch_id: branch.id,
         device_id: deviceId,
         endpoint: `local://${deviceId}`,
-        keys: { source: 'web', name: name.trim() },
+        keys: { source: 'web' },
       });
 
       setDone(true);
       if (locationOn) await startGeofence(customer.id, branch);
-      setStatus(
-        `Listo, ${name.trim()}. Ya estás en la lista${notifOn ? ' y con avisos' : ''}.`,
-      );
+      setStatus(notifOn ? 'Listo. Ya te llegarán las promos.' : 'Listo. Ya estás en la lista.');
     } catch (e) {
       setError(String((e as Error).message || e));
       setStatus('');
@@ -246,7 +236,7 @@ export function ClientPage() {
     try {
       const ok = await ensureNotificationPermission();
       setNotifOk(ok);
-      setStatus(ok ? 'Avisos activados ✓' : 'El celular bloqueó los avisos. Revisa Ajustes → Safari.');
+      setStatus(ok ? 'Avisos activados ✓' : 'Revisa Ajustes del celular → notificaciones del navegador.');
     } finally {
       setBusy(false);
     }
@@ -270,15 +260,13 @@ export function ClientPage() {
     return (
       <main className="cafe-skin mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <p className="text-[#9a3412]">{error}</p>
-        <Link className="mt-3 font-semibold underline" to="/admin">
-          Panel DIGIYA
-        </Link>
+        <p className="mt-2 text-sm text-[#6b5344]">Vuelve a escanear el QR del local.</p>
       </main>
     );
   }
 
   return (
-    <main className="cafe-skin relative min-h-screen pb-20">
+    <main className="cafe-skin relative min-h-screen pb-16">
       {incoming ? (
         <div className="fixed inset-x-0 top-0 z-50 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <button
@@ -287,11 +275,11 @@ export function ClientPage() {
             className="mx-auto flex w-full max-w-md items-start gap-3 rounded-2xl bg-[#1c1410]/95 px-4 py-3 text-left text-white shadow-lg"
           >
             <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f3e6d8] text-lg text-[#3b2416]">
-              {(branch?.name || 'D').slice(0, 1)}
+              {(branch?.name || 'C').slice(0, 1)}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[11px] font-semibold tracking-wide text-[#e8c9a8] uppercase">
-                {branch?.name || 'DIGIYA'}
+                {branch?.name}
               </span>
               <span className="block text-sm font-semibold">{incoming.title}</span>
               <span className="block text-xs text-white/80">{incoming.body}</span>
@@ -300,7 +288,7 @@ export function ClientPage() {
         </div>
       ) : null}
 
-      <section className="relative h-[36vh] min-h-[220px] w-full overflow-hidden bg-[#3b2416]">
+      <section className="relative h-[40vh] min-h-[240px] w-full overflow-hidden bg-[#3b2416]">
         <img
           src={heroImg}
           alt=""
@@ -321,7 +309,7 @@ export function ClientPage() {
             )}
             <div>
               <p className="text-[10px] font-semibold tracking-widest text-[#e8c9a8] uppercase">
-                Escaneaste el QR
+                Bienvenido
               </p>
               <h1 className="font-display text-3xl text-white">{branch?.name}</h1>
             </div>
@@ -332,7 +320,7 @@ export function ClientPage() {
       <div className="mx-auto -mt-5 max-w-md px-4">
         {privateMode && (
           <div className="mb-3 rounded-2xl bg-[#9a3412] px-4 py-3 text-sm text-white">
-            Estás en <strong>Navegación privada</strong>. Ciérrala y abre el link normal.
+            Estás en Navegación privada. Ciérrala y abre el link otra vez.
           </div>
         )}
 
@@ -350,45 +338,29 @@ export function ClientPage() {
                 <p className="text-sm text-[#6b5344]">{featured.description}</p>
               </>
             ) : (
-              <p className="text-sm text-[#6b5344]">Pronto habrá promos. Activa y te avisamos.</p>
+              <p className="text-sm text-[#6b5344]">Pronto nuevas promociones.</p>
             )}
           </div>
         </article>
 
         {!done ? (
-          <section className="cafe-card mt-4 space-y-4 p-5">
-            <div>
-              <h3 className="text-lg font-semibold text-[#2a1810]">Recibir avisos</h3>
-              <p className="mt-1 text-sm text-[#6b5344]">
-                Tu nombre y un toque. En el aviso del celular elige <strong>Permitir</strong>.
-              </p>
-            </div>
-            <label>
-              <span className="mb-1 block text-xs font-semibold tracking-wide text-[#8a7260] uppercase">
-                Tu nombre
-              </span>
-              <input
-                className="w-full rounded-xl border border-[#eadfce] bg-white px-3 py-3 text-[15px] outline-none focus:border-[#8b5a2b]"
-                placeholder="Ej. Paolo"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoComplete="name"
-              />
-            </label>
+          <section className="cafe-card mt-4 space-y-3 p-5">
+            <h3 className="text-lg font-semibold text-[#2a1810]">¿Quieres más promos?</h3>
+            <p className="text-sm text-[#6b5344]">
+              Un toque. Cuando el celular pregunte, elige <strong>Permitir</strong>.
+            </p>
             {error ? <p className="text-sm text-[#9a3412]">{error}</p> : null}
             {status ? <p className="text-sm text-[#3b2416]">{status}</p> : null}
             <button type="button" disabled={busy} onClick={() => void activate()} className="cafe-btn w-full">
-              {busy ? 'Activando…' : 'Activar y recibir promos'}
+              {busy ? 'Activando…' : 'Activar avisos'}
             </button>
           </section>
         ) : (
           <section className="cafe-card mt-4 space-y-3 bg-[#f3faf4] p-5">
-            <h3 className="font-semibold text-[#2a1810]">
-              Listo{name || getSavedName() ? `, ${name || getSavedName()}` : ''} ✓
-            </h3>
+            <h3 className="font-semibold text-[#2a1810]">Listo ✓</h3>
             <p className="text-sm text-[#6b5344]">
-              {geoOk ? 'Ubicación activa' : 'Ubicación pendiente'} ·{' '}
-              {notifOk ? 'Avisos OK' : 'Avisos pendiente'} · Estás en la lista.
+              Ya te avisaremos con las próximas promos
+              {geoOk ? ' · ubicación activa' : ''}.
             </p>
             {geoStatus ? <p className="text-xs font-semibold text-[#3d7a4a]">{geoStatus}</p> : null}
             {!geoOk && (
@@ -410,10 +382,6 @@ export function ClientPage() {
             {status ? <p className="text-sm text-[#3b2416]">{status}</p> : null}
           </section>
         )}
-
-        <p className="mt-8 text-center text-[10px] tracking-widest text-[#a8907c] uppercase">
-          Tecnología DIGIYA
-        </p>
       </div>
     </main>
   );
