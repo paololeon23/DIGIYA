@@ -3,8 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import {
   ensureNotificationPermission,
+  geoErrorMessage,
   getCustomerIdForBranch,
   getDeviceId,
+  requestCurrentPosition,
   setCustomerIdForBranch,
   showLocalNotification,
   watchPosition,
@@ -133,7 +135,7 @@ export function ClientPage() {
           setGeoStatus(String((e as Error).message || e));
         }
       },
-      (err) => setGeoStatus(err.message),
+      (err) => setGeoStatus(geoErrorMessage(err)),
     );
   }
 
@@ -151,17 +153,9 @@ export function ClientPage() {
       setCustomerIdForBranch(branch.id, customer.id);
       await api.saveConsent(customer.id);
 
-      setStatus('Permiso de ubicación…');
-      await new Promise<void>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(
-          () => resolve(),
-          (e) => reject(new Error(e.message)),
-          { enableHighAccuracy: true, timeout: 15000 },
-        );
-      });
-
+      // 1) Notificaciones (no bloquea el registro si se niega)
       setStatus('Permiso de avisos…');
-      await ensureNotificationPermission();
+      const notifOk = await ensureNotificationPermission();
 
       await api.savePushSubscription({
         customer_id: customer.id,
@@ -171,9 +165,32 @@ export function ClientPage() {
         keys: { source: 'web-notification-api' },
       });
 
+      // 2) Ubicación opcional: si niega, igual queda suscrito a promos
+      setStatus('Permiso de ubicación (opcional)…');
+      let geoOk = false;
+      try {
+        await requestCurrentPosition();
+        geoOk = true;
+      } catch (geoErr) {
+        setError(geoErrorMessage(geoErr));
+      }
+
       setSubscribed(true);
-      setStatus('Listo. Te avisaremos de las promos de la cafetería.');
-      await startGeofence(customer.id, branch);
+      if (geoOk && notifOk) {
+        setStatus('Listo. Promos + ubicación activadas.');
+        await startGeofence(customer.id, branch);
+      } else if (notifOk && !geoOk) {
+        setStatus(
+          'Quedaste suscrito a las promos. Para avisos cuando estés cerca, activa la ubicación en Ajustes.',
+        );
+      } else if (!notifOk && geoOk) {
+        setStatus('Registro listo. Activa notificaciones en Ajustes para recibir avisos.');
+        await startGeofence(customer.id, branch);
+      } else {
+        setStatus(
+          'Registro listo. Activa notificaciones y ubicación en Ajustes del celular para la experiencia completa.',
+        );
+      }
     } catch (e) {
       setError(String((e as Error).message || e));
       setStatus('');
@@ -314,7 +331,7 @@ export function ClientPage() {
               Sí, quiero las promociones
             </button>
             <p className="text-center text-[11px] text-[#8a7260]">
-              Después pediremos ubicación y notificaciones
+              Pediremos avisos y, si quieres, ubicación para promos cerca del local
             </p>
           </section>
         ) : (

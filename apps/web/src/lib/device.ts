@@ -40,16 +40,41 @@ export async function showLocalNotification(title: string, body: string, url?: s
   return true;
 }
 
-export async function ensureNotificationPermission() {
-  if (!('Notification' in window)) {
-    throw new Error('Este navegador no soporta notificaciones');
-  }
+export async function ensureNotificationPermission(): Promise<boolean> {
+  if (!('Notification' in window)) return false;
   if (Notification.permission === 'granted') return true;
-  if (Notification.permission === 'denied') {
-    throw new Error('Notificaciones bloqueadas en el navegador');
-  }
+  if (Notification.permission === 'denied') return false;
   const result = await Notification.requestPermission();
   return result === 'granted';
+}
+
+export function geoErrorMessage(err: GeolocationPositionError | Error | unknown): string {
+  const code = (err as GeolocationPositionError)?.code;
+  const msg = String((err as Error)?.message || err || '');
+  if (code === 1 || /denied/i.test(msg)) {
+    return 'Ubicación denegada. Puedes activarla en Ajustes del celular → Safari → Ubicación.';
+  }
+  if (code === 2 || /unavailable/i.test(msg)) {
+    return 'No se pudo obtener la ubicación. Revisa el GPS.';
+  }
+  if (code === 3 || /timeout/i.test(msg)) {
+    return 'La ubicación tardó demasiado. Intenta de nuevo.';
+  }
+  return msg || 'Error de ubicación';
+}
+
+export function requestCurrentPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error('Este celular no soporta ubicación'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: true,
+      timeout: 20000,
+      maximumAge: 0,
+    });
+  });
 }
 
 export function watchPosition(
