@@ -783,8 +783,8 @@ export function AdminPage() {
                 <div className="ui-panel flex flex-col justify-center p-6 sm:p-8">
                   <h2 className="font-display text-2xl">3. Código QR</h2>
                   <p className="mt-2 text-sm text-digiya-mute">
-                    Un QR por local. El cliente escanea → pone su nombre → toca Permitir. Puedes
-                    volver aquí cuando quieras y descargar de nuevo.
+                    Un QR por local (Perú). El cliente escanea → Añadir a Wallet (o Activar avisos).
+                    Sin formularios. Guía certificados: docs/WALLET-PERU.md
                   </p>
                   <a className="mt-4 break-all text-sm font-semibold text-digiya-signal" href={clientUrl}>
                     {clientUrl || '…'}

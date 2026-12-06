@@ -2,11 +2,35 @@
   base = "apps/web"
   command = "npm run build"
   publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["netlify/functions/**"]
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# APIs Wallet antes del SPA
+[[redirects]]
+  from = "/api/wallet/status"
+  to = "/.netlify/functions/wallet-status"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/wallet/apple"
+  to = "/.netlify/functions/wallet-apple"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/wallet/google"
+  to = "/.netlify/functions/wallet-google"
+  status = 200
+  force = true
 
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
-
-[build.environment]
-  NODE_VERSION = "22"
